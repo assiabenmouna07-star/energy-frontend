@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Predicción de consumo energético</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <style>
+    :root { --tinta: #4a0e2e; --red: #b8165f; --energia: #ff9ecb; }
+    body { background: linear-gradient(135deg, #fff0f6, #ffd6e8, #f8e1ff); background-size: 200% 200%; min-height: 100vh; animation: fondo 12s ease infinite alternate; color: var(--tinta); }
+    header { background: var(--tinta); color: #fff; border-bottom: .3rem solid var(--energia); }
+    header i { color: var(--energia); }
+    .panel { background: #fff; border: 1px solid #ffc2dd; border-radius: .75rem; }
+    .lectura { min-height: 18rem; display: flex; flex-direction: column; justify-content: center; }
+    .valor { font-size: clamp(3.5rem, 14vw, 7rem); font-weight: 700; line-height: 1.1;
+             font-variant-numeric: tabular-nums; color: var(--red); overflow-wrap: anywhere; }
+    .btn-energia { background: var(--energia); color: var(--tinta); font-weight: 600; }
+    .btn-energia:hover, .btn-energia:disabled { background: #ff85bd; color: var(--tinta); }
+    .btn-energia:focus-visible { outline: .2rem solid var(--red); outline-offset: .2rem; }
+    dd { font-family: var(--bs-font-monospace); overflow-wrap: anywhere; }
+    .panel { box-shadow: 0 .5rem 1.5rem rgba(184,22,95,.12); transition: transform .25s, box-shadow .25s; }
+    .panel:hover { transform: translateY(-4px); box-shadow: 0 1rem 2rem rgba(184,22,95,.22); }
+    header i { display: inline-block; animation: latido 1.8s ease-in-out infinite; }
+    .btn-energia { border-radius: 2rem; transition: transform .2s, box-shadow .2s; }
+    .btn-energia:hover { transform: scale(1.06); box-shadow: 0 0 1.5rem #ff85bd; }
+    .aparece { animation: aparece .7s cubic-bezier(.2,1.6,.4,1); }
+    @keyframes fondo { to { background-position: 100% 100%; } }
+    @keyframes latido { 50% { transform: scale(1.3); } }
+    @keyframes aparece { from { opacity: 0; transform: scale(.5); } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+  </style>
+</head>
+<body>
+  <header class="py-3">
+    <div class="container">
+      <h1 class="h4 mb-0"><i class="bi bi-lightning-charge-fill me-2" aria-hidden="true"></i>Predicción de consumo energético</h1>
+    </div>
+  </header>
+
+  <main class="container py-4">
+    <div id="error" class="alert alert-danger d-none" role="alert"></div>
+
+    <div class="row g-3">
+      <!-- Valor de la predicción -->
+      <div class="col-lg-8">
+        <section class="panel lectura text-center p-4 h-100" aria-live="polite">
+          <h2 class="h5">Consumo predicho</h2>
+          <div id="valor" class="valor">—</div>
+          <p id="estado" class="text-secondary mb-4">Todavía no has solicitado ninguna predicción.</p>
+          <div>
+            <button id="boton" type="button" class="btn btn-energia btn-lg px-4">
+              <span id="spinner" class="spinner-border spinner-border-sm me-2 d-none" aria-hidden="true"></span>
+              <span id="textoBoton">Solicitar predicción</span>
+            </button>
+          </div>
+        </section>
+      </div>
+
+      <!-- Fecha y trazabilidad -->
+      <div class="col-lg-4">
+        <section class="panel p-4 mb-3">
+          <h2 class="h6"><i class="bi bi-clock me-2" aria-hidden="true"></i>Fecha de generación</h2>
+          <time id="fecha" class="fs-5">—</time>
+        </section>
+        <section class="panel p-4">
+          <h2 class="h6 mb-3"><i class="bi bi-diagram-3 me-2" aria-hidden="true"></i>Trazabilidad</h2>
+          <dl class="mb-0">
+            <dt>Identificador de datos</dt>
+            <dd id="dataId">—</dd>
+            <dt>Identificador de predicción</dt>
+            <dd id="predictionId" class="mb-0">—</dd>
+          </dl>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const URL_API = "http://localhost:8080/executions";
+    const $ = (id) => document.getElementById(id);
+    let hayResultado = false;
+
+    // Activa o desactiva el estado de carga
+    function cargando(activo) {
+      $("boton").disabled = activo;
+      $("spinner").classList.toggle("d-none", !activo);
+      $("textoBoton").textContent = activo ? "Calculando…" : "Solicitar predicción";
+    }
+
+    // Pinta la respuesta del orquestador
+    function mostrar(datos) {
+      const fecha = new Date(datos.timestamp);
+      if (!Number.isFinite(datos.prediction) || isNaN(fecha)) {
+        throw new Error("El servidor ha devuelto una respuesta incompleta.");
+      }
+      // Solo se formatea a dos decimales; el valor no se modifica
+      $("valor").textContent = datos.prediction.toLocaleString("es-ES",
+        { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      $("fecha").textContent = fecha.toLocaleString("es-ES",
+        { dateStyle: "long", timeStyle: "medium" });
+      $("fecha").dateTime = datos.timestamp;
+      $("dataId").textContent = datos.dataId;
+      $("predictionId").textContent = datos.predictionId;
+      $("estado").textContent = "Predicción actualizada.";
+      // Reinicia la animación del valor
+      $("valor").classList.remove("aparece");
+      void $("valor").offsetWidth;
+      $("valor").classList.add("aparece");
+      hayResultado = true;
+    }
+
+    async function predict() {
+      cargando(true);
+      $("error").classList.add("d-none");
+      try {
+        let respuesta;
+        try {
+          respuesta = await fetch(URL_API, { method: "POST" });
+        } catch {
+          throw new Error("No se puede conectar con el servidor. Comprueba que el orquestador está en marcha.");
+        }
+        const datos = await respuesta.json().catch(() => null);
+        if (!respuesta.ok) {
+          const detalle = datos?.message ? ` Detalle: ${datos.message}` : "";
+          throw new Error(`No se ha podido generar la predicción (error ${respuesta.status}).${detalle}`);
+        }
+        if (!datos) throw new Error("La respuesta del servidor no es un JSON válido.");
+        mostrar(datos);
+      } catch (error) {
+        $("error").textContent = error.message +
+          (hayResultado ? " Se muestra la última predicción correcta." : "");
+        $("error").classList.remove("d-none");
+      } finally {
+        cargando(false);
+      }
+    }
+
+    $("boton").addEventListener("click", predict);
+  </script>
+</body>
+</html>
